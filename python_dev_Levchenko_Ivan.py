@@ -70,3 +70,52 @@ def init_db2():
 
 init_db1()
 init_db2()
+
+
+@app.route('/api/comments', methods=['GET'])
+def get_comments():
+    login = request.args.get('login')
+    if not login:
+        return jsonify({"error": "no login"}), 400
+
+    conn1 = sqlite3.connect('db1.sqlite')
+    c1 = conn1.cursor()
+    c1.execute("SELECT id FROM users WHERE login = ?", (login,))
+    row = c1.fetchone()
+    if not row:
+        return jsonify({"error": "user not found"}), 404
+    user_id = row[0]
+    conn1.close()
+
+    conn2 = sqlite3.connect('db2.sqlite')
+    c2 = conn2.cursor()
+    c2.execute('''
+        SELECT post_id, COUNT(*) FROM logs
+        WHERE user_id = ? AND event_type_id = 2   -- 2 = comment
+        GROUP BY post_id
+    ''', (user_id,))
+    rows = c2.fetchall()
+    conn2.close()
+
+    result = []
+    for post_id, cnt in rows:
+        conn1 = sqlite3.connect('db1.sqlite')
+        c1 = conn1.cursor()
+        c1.execute('''
+            SELECT p.header, u.login
+            FROM post p, users u
+            WHERE p.id = ? AND p.author_id = u.id
+        ''', (post_id,))
+        post_info = c1.fetchone()
+        conn1.close()
+        if post_info:
+            result.append({
+                "login": login,
+                "post_header": post_info[0],
+                "author_login": post_info[1],
+                "comments_count": cnt
+            })
+    return jsonify(result)
+
+if __name__ == '__main__':
+    app.run(debug=True, port=5000)
